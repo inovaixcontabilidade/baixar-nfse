@@ -1,34 +1,66 @@
 # Painel local de NFS-e emitidas
 
-Painel Windows para consultar a distribuição do Ambiente de Dados Nacional (ADN) e arquivar localmente os XMLs das NFS-e emitidas pela empresa.
+Baixe os XMLs das notas de serviço emitidas por um CNPJ no Ambiente de Dados Nacional (ADN). O painel roda no Windows, abre no navegador e organiza os arquivos por empresa e mês. A consulta usa um certificado A1 autorizado.
 
-## Iniciar
+[Como usar](#como-usar) · [Compilar e gerar o instalador](#compilar-e-gerar-o-instalador) · [Guia de integração](docs/transferencia.md)
 
-1. Execute `NfsePainel.exe` (ou `Start.bat`). O programa abre o painel no navegador em um endereço `http://127.0.0.1:<porta>`.
-2. Informe o CNPJ da empresa e confira o período. O padrão é o mês fechado anterior; as datas podem ser editadas.
-3. Selecione Produção ou Produção Restrita, o A1 `.pfx`/`.p12` do contador e informe a senha apenas no campo do painel.
-4. Clique em **Consultar Portal Nacional**. Ao concluir, use **Abrir pasta** para conferir os XMLs.
+## Como usar
 
-## Arquivos e retomada
+1. Abra o atalho **Portal NFS-e** após a instalação. Na versão portátil, execute `NfsePainel.exe` na pasta publicada.
+2. Informe o **CNPJ** e confira o período. O padrão é o **mês anterior completo**, com datas editáveis.
+3. Escolha **Produção** para a consulta fiscal ou **Produção Restrita** para testes. Selecione o A1 (`.pfx` ou `.p12`) e digite a senha no painel.
+4. Clique em **Consultar Portal Nacional**. Ao terminar, clique em **Abrir pasta** para acessar os XMLs do período.
 
-Os XMLs do período selecionado são organizados em `Pasta escolhida\Produção\CNPJ\AAAA-MM\CHAVE.xml` ou `Pasta escolhida\Produção restrita\CNPJ\AAAA-MM\CHAVE.xml`. A pasta `.controle-adn` guarda o ambiente, CNPJ, último NSU e cache local separado por ambiente para permitir trocar o período sem percorrer novamente toda a distribuição. O PFX e a senha não são salvos.
+O A1 precisa estar autorizado para o CNPJ. Para consultar outro CNPJ-base, o titular do certificado precisa de procuração eletrônica válida. O painel usa o certificado e a senha durante a execução, sem gravá-los em disco.
 
-O botão **Abrir logs de diagnóstico** abre `Pasta escolhida\.controle-adn\logs`. Os arquivos JSONL registram horário, ambiente, etapa, NSU, status HTTP, código de erro da API e categoria técnica. Não registram CNPJ, dados/nome do certificado, senha, XML, corpo das respostas ou texto de exceções.
+## Onde ficam os XMLs
 
-A API do ADN trabalha por NSU, não oferece filtro de datas nessa consulta. O primeiro acesso pode percorrer muitos documentos disponíveis. O painel valida o CNPJ do emitente, mantém XMLs em cache local e exporta para a pasta principal somente os documentos dentro das datas escolhidas. As próximas consultas retomam o NSU salvo na pasta escolhida.
+A pasta padrão é `Documentos/NFS-e`. Você pode escolher outro destino antes da consulta.
 
-## Autorização
+```text
+NFS-e/
+├── Produção/<CNPJ>/<AAAA-MM>/<CHAVE>.xml
+├── Produção restrita/<CNPJ>/<AAAA-MM>/<CHAVE>.xml
+└── .controle-adn/
+    ├── cache/
+    └── logs/
+```
 
-O certificado precisa estar apto para autenticação mTLS e autorizado para consultar o CNPJ. Para empresa sem CNPJ-base compatível com o A1, a Receita Federal exige procuração eletrônica vigente para o titular do certificado. A API informa o tipo de autorização obtido.
+O ADN entrega documentos em sequência pelo **NSU** (Número Sequencial Único). O painel salva o último NSU por CNPJ e ambiente, guarda as notas emitidas no cache e exporta os XMLs que correspondem às datas escolhidas. Ao repetir a consulta, retoma do ponto salvo.
 
-## Documentação e validação
+| O que apareceu | O que conferir |
+| --- | --- |
+| Consulta concluída com zero documentos novos | O Portal pode ter retornado uma fila vazia após o último NSU. As notas já armazenadas continuam disponíveis para o período correspondente. |
+| Lista de XMLs do período vazia | Confira o CNPJ, as datas, o ambiente e a pasta de saída. O cache pode conter notas de outros meses. |
+| Falha de conexão ou autorização | Abra **Logs de diagnóstico** e confira a etapa e o código. `E2245` indica que o Portal não encontrou procuração válida. |
 
-Consulte o [guia de transferência](docs/transferencia.md) para requisitos, build, instalador, API local e validação. O pacote Windows x64 inclui o runtime. O resultado de uma consulta depende do certificado, da autorização e dos documentos disponíveis no ADN.
+## Compilar e gerar o instalador
 
-## Desenvolver
+No Windows x64, com o **SDK do .NET 8**, execute na raiz do repositório:
 
 ```powershell
+dotnet build .\NfsePainel.csproj -c Release
 dotnet run --project .\NfsePainel.csproj
-dotnet run --project .\tests\PortalNfseRules.Tests.csproj
-dotnet run --project .\adn-tests\AdnResponseTests.csproj
 ```
+
+O console informa o endereço local `http://127.0.0.1:<porta>/`. Use esse endereço se o navegador não abrir automaticamente.
+
+Para gerar `Instalar_Portal_NFSe.exe` com o runtime incluído:
+
+```powershell
+.\installer\Build-Installer.ps1 -OutputDirectory (Join-Path (Split-Path -Parent $PWD.Path) "Instalador-NFSe")
+```
+
+O instalador cria atalhos na Área de Trabalho e no Menu Iniciar. O script usa o compilador do .NET Framework disponível no Windows. Veja os [requisitos e as opções de publicação](docs/transferencia.md#2-executar-compilar-e-empacotar).
+
+## Integrar a outro projeto
+
+| Parte | Onde encontrar |
+| --- | --- |
+| Certificado, consulta ao ADN e leitura de lotes | [`src/`](src/) |
+| Rotas do servidor local | [`Program.cs`](Program.cs) |
+| Interface no navegador | [`wwwroot/`](wwwroot/) |
+| Instalador e desinstalador | [`installer/`](installer/) |
+| Verificações locais | [`tests/`](tests/) e [`adn-tests/`](adn-tests/) |
+
+O [guia de transferência](docs/transferencia.md) explica as rotas locais, o cache, o controle de NSU, a migração entre PCs e a homologação com certificado autorizado.
